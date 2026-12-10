@@ -69,7 +69,7 @@ Patina добавляет недостающую серверную часть �
 
 - Регистрация по UDP и пути через TCP 21115–21117 для существующих клиентов.
 - Все исправления безопасности upstream вплоть до
-  [`680b603`](https://github.com/rustdesk/rustdesk-server/commit/680b60395ecf99a76f74a1d934e453bb6e5e0aa2),
+  [`691a45e`](https://github.com/rustdesk/rustdesk-server/commit/691a45e851f68fd7144d5936990a7f7eab9278b4),
   включая ограниченный `PUNCH_REQS`, лимит длины id в 253 байта и права 0600 на
   файл ключа. UDP `PunchHoleRequest` остаётся выключенным, как решили в
   upstream.
@@ -195,7 +195,7 @@ upstream сохранены.
 
 - [`rustdesk/rustdesk-server`](https://github.com/rustdesk/rustdesk-server):
   исходный код upstream, © open-trade / разработчики RustDesk, AGPL-3.0.
-  Patina основана на коммите upstream `680b60395ecf99a76f74a1d934e453bb6e5e0aa2`.
+  Patina основана на коммите upstream `691a45e851f68fd7144d5936990a7f7eab9278b4`.
 - [`ymg2006/rustdesk-server`](https://github.com/ymg2006/rustdesk-server)
   (AGPL-3.0): устройство приёмников (sink) WebSocket с ключом из id узла и
   идентификатора соединения (побеждает новейшее, очистка с проверкой
