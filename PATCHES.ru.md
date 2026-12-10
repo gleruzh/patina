@@ -8,8 +8,8 @@ Patina — это исходный проект (upstream)
 короткая серия коммитов. Пусть так и остаётся: никакого переформатирования,
 никаких посторонних изменений, новый код — в новых файлах.
 
-База: `master` upstream на коммите `680b60395ecf99a76f74a1d934e453bb6e5e0aa2`
-(«fix(hbbr): match IPv4 clients against the relay lists in their IPv4 form (#748)», 1.1.17-dev), `libs/hbb_common` на `69cea8d`.
+База: `master` upstream на коммите `691a45e851f68fd7144d5936990a7f7eab9278b4`
+(«Update rustls to 0.23.48 and replace the reqwest fork for security advisories (#761)», 1.1.17-dev), `libs/hbb_common` на `69cea8d`.
 
 ## Отличия от upstream
 
@@ -35,6 +35,7 @@ upstream). Всё остальное в `deploy/`, `tests/e2e/`, `docs/` и до
 | Проверка неактивности 30 с в `hbbr` | завершённая запись тоже считается активностью | считается только полученный кадр | Долгая запись не должна срабатывать как неактивность. |
 | Предел сообщения после образования пары для плеча, которое остаётся framed или WebSocket (смешанные пары TCP-WS, WS-WS) | 32 МиБ на сообщение, 16 МиБ на кадр (`MAX_WS_RELAY_MESSAGE`) | `usize::MAX` для framed-плеча, 64 МиБ / 16 МиБ по умолчанию в tungstenite для WebSocket | Предел того, что один узел может заставить relay буферизовать. |
 | Предел relay-запроса до образования пары, тайм-аут первого сообщения в `hbbr` | 128 КиБ, 30 с | так же (0415b0e) | Не отличие. |
+| `RequestRelay`, пересылаемый устройству (UDP или WebSocket) | токен, `control_permissions`, `controlled_context` и неизвестные поля protobuf отбрасываются (`relay_request_for_peer`) | первые три (a04cdde, #756); неизвестные поля сохраняются | Поле, неизвестное этой сборке, пережило бы разбор и повторную сериализацию и всё равно дошло бы до устройства. |
 | Исходящие вызовы | по умолчанию нет; проверка версии на `api.rustdesk.com` только при `SOFTWARE_UPDATE_CHECK=Y` | ежедневно, безусловно | Без обращений к третьим сторонам. |
 | Регистрация устройств через WebSocket, статус онлайн, доставка `PunchHole` / `RequestRelay` / `FetchLocalAddr` | при `WS_REGISTER=Y` | `NOT_SUPPORT`, не отвечает | Смысл форка. |
 
@@ -51,7 +52,9 @@ Patina удалена при слиянии 680b603):
 * сроки записи ответов консоли `hbbs` и полная запись ответов консоли: 98ffcee,
   36a0996;
 * сопоставление IPv4-клиентов со списками relay в форме IPv4: 680b603 (#748);
-* плоский срок записи в relay 30 с: 1bd3938 (Patina теперь только масштабирует его).
+* плоский срок записи в relay 30 с: 1bd3938 (Patina теперь только масштабирует его);
+* токен, права и контекст аудита управляющего устройства удалены из пересылаемого `RequestRelay`: a04cdde (#756); Patina применяет это и к доставке по WebSocket;
+* rustls 0.23.48 и `reqwest` 0.12 из crates.io вместо форка `rustdesk-org`: 691a45e (#761).
 
 ## Серия коммитов
 
@@ -81,6 +84,7 @@ Patina удалена при слиянии 680b603):
   * импорты, `enum Sink`, `struct RendezvousServer` (поле `ws_peers`) и его
     создание в `start_with_bind`;
   * `handle_udp`: ветка `RegisterPk` (теперь вызов `register_pk`);
+  * `relay_request_for_peer` (сброс `special_fields`);
   * `handle_tcp`: сигнатура (`ws_conn`), ветки `RequestRelay` и `RegisterPk`,
     новые ветки `RegisterPeer` / `OnlineRequest` с условием
     `ws_conn.is_some()`;
@@ -98,7 +102,7 @@ Patina удалена при слиянии 680b603):
 * `Cargo.toml` и `Cargo.lock`: `Cargo.toml` отличается от upstream только
   dev-зависимостью `tokio` с `test-util`. `Cargo.lock` — это lock upstream, в котором крейты
   из реестра обновлены командой `cargo update`, поэтому версии из реестра в нём новее,
-  чем у upstream; git-зависимости (reqwest, tokio-socks, async-speed-limit, confy,
+  чем у upstream; git-зависимости (tokio-socks, async-speed-limit, confy,
   default_net, machine-uid, sysinfo, tungstenite, tokio-tungstenite) остаются на ревизиях
   upstream. Оба файла принадлежат Patina: они приходят из репозитория разработки. При
   rebase возьмите lock upstream, добавьте dev-зависимость Patina, выполните
@@ -121,7 +125,7 @@ Patina удалена при слиянии 680b603):
 ```bash
 git fetch https://github.com/rustdesk/rustdesk-server --tags
 # the old base is the upstream commit the series currently sits on
-OLD_BASE=680b60395ecf99a76f74a1d934e453bb6e5e0aa2
+OLD_BASE=691a45e851f68fd7144d5936990a7f7eab9278b4
 NEW_BASE=<upstream tag or commit>
 git switch -c rebase-$NEW_BASE <current patina branch>
 git rebase --onto "$NEW_BASE" "$OLD_BASE"

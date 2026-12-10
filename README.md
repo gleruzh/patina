@@ -62,7 +62,7 @@ Unchanged:
 
 - UDP registration and the TCP 21115–21117 paths for existing clients.
 - Every upstream security fix up to
-  [`680b603`](https://github.com/rustdesk/rustdesk-server/commit/680b60395ecf99a76f74a1d934e453bb6e5e0aa2),
+  [`691a45e`](https://github.com/rustdesk/rustdesk-server/commit/691a45e851f68fd7144d5936990a7f7eab9278b4),
   including the bounded `PUNCH_REQS`, the 253-byte id cap and the 0600 key
   file. UDP `PunchHoleRequest` stays disabled, as upstream decided.
 - The relay protocol. `hbbr` differs from upstream only in how it treats slow or
@@ -182,7 +182,7 @@ published at <https://github.com/gleruzh/patina>. If you run Patina:
 
 - [`rustdesk/rustdesk-server`](https://github.com/rustdesk/rustdesk-server):
   the upstream code, © open-trade / the RustDesk developers, AGPL-3.0. Patina is
-  based on upstream commit `680b60395ecf99a76f74a1d934e453bb6e5e0aa2`.
+  based on upstream commit `691a45e851f68fd7144d5936990a7f7eab9278b4`.
 - [`ymg2006/rustdesk-server`](https://github.com/ymg2006/rustdesk-server)
   (AGPL-3.0): the design of WebSocket sinks keyed by peer id and connection id
   (newest wins, owner-checked cleanup), routing PunchHole, FetchLocalAddr and

@@ -87,6 +87,19 @@ fn validate_relay_response(uuid: &str, relay_server: &str) -> Result<(), &'stati
     validate_relay_uuid(uuid)
 }
 
+fn relay_request_for_peer(request: RequestRelay, addr: SocketAddr) -> RequestRelay {
+    RequestRelay {
+        socket_addr: AddrMangle::encode(addr).into(),
+        token: Default::default(),
+        // The peer expects permission overrides and audit context to come from the server.
+        control_permissions: MessageField::none(),
+        controlled_context: MessageField::none(),
+        // Fields this build does not know would otherwise survive parse and reserialize.
+        special_fields: Default::default(),
+        ..request
+    }
+}
+
 // An online query for about 5000 ids is the largest message a client sends here.
 const DEFAULT_MAX_MESSAGE_KB: usize = 64;
 // A knob that can be turned to unbounded is not a bound.
@@ -593,7 +606,7 @@ impl RendezvousServer {
                     allow_err!(self.handle_tcp_punch_hole_request(addr, ph, key, ws).await);
                     return true;
                 }
-                Some(rendezvous_message::Union::RequestRelay(mut rf)) => {
+                Some(rendezvous_message::Union::RequestRelay(rf)) => {
                     if let Err(err) = validate_relay_uuid(&rf.uuid) {
                         log::warn!(
                             "Drop RequestRelay from {addr}: {err} (length {})",
@@ -611,8 +624,7 @@ impl RendezvousServer {
                             return true;
                         }
                         let mut msg_out = RendezvousMessage::new();
-                        rf.socket_addr = AddrMangle::encode(addr).into();
-                        msg_out.set_request_relay(rf);
+                        msg_out.set_request_relay(relay_request_for_peer(rf, addr));
                         if self.ws_peers.route(&id, &msg_out) == Route::NotWsPeer {
                             let peer_addr = peer.read().await.socket_addr;
                             self.tx.send(Data::Msg(msg_out.into(), peer_addr)).ok();
@@ -1712,6 +1724,26 @@ mod tests {
     }
 
     #[test]
+    fn forwarded_relay_request_omits_token_permissions_and_audit_context() {
+        const KEYBOARD_ENABLED: u64 = 2;
+        let addr = (Ipv4Addr::LOCALHOST, 12345).into();
+        let mut request = RequestRelay::new();
+        request.uuid = "relay-session".into();
+        request.token = "test-token".into();
+        let policy = request.control_permissions.mut_or_insert_default();
+        policy.permissions = KEYBOARD_ENABLED;
+        let context = request.controlled_context.mut_or_insert_default();
+        context.conn_audit_ref = "audit-ref".into();
+
+        let forwarded = relay_request_for_peer(request, addr);
+        assert!(forwarded.token.is_empty());
+        assert!(forwarded.control_permissions.is_none());
+        assert!(forwarded.controlled_context.is_none());
+        assert_eq!(forwarded.uuid, "relay-session");
+        assert_eq!(AddrMangle::decode(&forwarded.socket_addr), addr);
+    }
+
+    #[test]
     fn relay_uuid_validation() {
         let uuid = "e4c181d0-41c7-4ae6-8ef0-36581b6b2b12";
         assert_eq!(validate_relay_response(uuid, "relay.example"), Ok(()));
@@ -1966,6 +1998,47 @@ mod tests {
         // unknown id: the controller gets ID_NOT_EXIST on its own socket
         assert!(ctl.send(&mut rs, &punch_request("nobody1")).await);
         assert!(udp_rx.try_recv().is_err());
+    }
+
+    /// The UDP path of the sanitizing; tests/ws_registration.rs covers WebSocket delivery.
+    #[hbb_common::tokio::test]
+    async fn udp_forwarded_relay_request_is_sanitized() {
+        let _punch = PUNCH_TEST_LOCK.lock().await;
+        let (mut rs, mut udp_rx, _db) = test_server("relay.example.com").await;
+        let uuid = "e4c181d0-41c7-4ae6-8ef0-36581b6b2b12";
+        let mut rr = RequestRelay {
+            id: "udpdev91".to_owned(),
+            relay_server: "relay.example.com:21117".to_owned(),
+            uuid: uuid.to_owned(),
+            token: "controller-token".to_owned(),
+            ..Default::default()
+        };
+        rr.control_permissions.mut_or_insert_default().permissions = 2;
+        rr.controlled_context.mut_or_insert_default().conn_audit_ref = "audit-ref".into();
+        rr.special_fields.mut_unknown_fields().add_varint(99, 1);
+        let mut m = RendezvousMessage::new();
+        m.set_request_relay(rr);
+        {
+            let peer = rs.pm.get_or("udpdev91").await;
+            let mut p = peer.write().await;
+            p.socket_addr = sa("192.0.2.91:21116");
+            p.uuid = Bytes::from_static(b"u");
+            p.pk = Bytes::from_static(b"pk");
+            p.last_reg_time = Instant::now();
+        }
+        let mut ctl = TestConn::new(&rs, "198.51.100.91:50000");
+        assert!(ctl.send(&mut rs, &m.write_to_bytes().unwrap()).await);
+        let Ok(Data::Msg(m, addr)) = udp_rx.try_recv() else {
+            panic!("expected a UDP RequestRelay");
+        };
+        assert_eq!(addr, sa("192.0.2.91:21116"));
+        let rr = m.request_relay();
+        assert!(rr.token.is_empty());
+        assert!(rr.control_permissions.is_none());
+        assert!(rr.controlled_context.is_none());
+        assert!(rr.special_fields.unknown_fields().iter().next().is_none());
+        assert_eq!(rr.uuid, uuid);
+        assert_eq!(AddrMangle::decode(&rr.socket_addr), ctl.addr);
     }
 
     #[hbb_common::tokio::test]

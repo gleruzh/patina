@@ -6,8 +6,8 @@ Patina is upstream [rustdesk/rustdesk-server](https://github.com/rustdesk/rustde
 plus a short series of commits. Keep it that way: no reformatting, no
 unrelated changes, new code in new files.
 
-Base: upstream `master` at `680b60395ecf99a76f74a1d934e453bb6e5e0aa2`
-("fix(hbbr): match IPv4 clients against the relay lists in their IPv4 form (#748)", 1.1.17-dev), with `libs/hbb_common` at
+Base: upstream `master` at `691a45e851f68fd7144d5936990a7f7eab9278b4`
+("Update rustls to 0.23.48 and replace the reqwest fork for security advisories (#761)", 1.1.17-dev), with `libs/hbb_common` at
 `69cea8d`.
 
 ## Differences from upstream
@@ -32,6 +32,7 @@ Limits and timeouts that differ:
 | `hbbr` 30 s inactivity check | a completed write also counts as activity | only a received frame counts | A long write must not trip the check. |
 | `hbbr` message bound after pairing, for a leg that stays framed or WebSocket (mixed TCP-WS pairs, WS-WS) | 32 MiB per message, 16 MiB per frame (`MAX_WS_RELAY_MESSAGE`) | `usize::MAX` for the framed leg, tungstenite's 64 MiB / 16 MiB for WebSocket | A bound on what one peer can make the relay buffer. |
 | `hbbr` relay request bound before pairing, first-message timeout | 128 KiB, 30 s | same (0415b0e) | Not a difference. |
+| `RequestRelay` forwarded to a device (UDP or WebSocket) | token, `control_permissions`, `controlled_context` and protobuf unknown fields dropped (`relay_request_for_peer`) | the first three (a04cdde, #756); unknown fields are kept | A field this build does not know would survive parse and reserialize and still reach the device. |
 | Outbound calls | none by default; the version check to `api.rustdesk.com` runs only with `SOFTWARE_UPDATE_CHECK=Y` | daily, unconditional | No phone-home. |
 | WebSocket device registration, online status, push of `PunchHole` / `RequestRelay` / `FetchLocalAddr` | with `WS_REGISTER=Y` | `NOT_SUPPORT`, not answered | The point of the fork. |
 
@@ -48,7 +49,9 @@ Patina copy was dropped in the 680b603 merge):
 * write deadlines on the hbbs console replies and complete console writes: 98ffcee,
   36a0996;
 * IPv4 clients matched against the relay lists in IPv4 form: 680b603 (#748);
-* the flat 30 s relay write timeout: 1bd3938 (Patina now only scales it).
+* the flat 30 s relay write timeout: 1bd3938 (Patina now only scales it);
+* controller token, permissions and audit context stripped from the forwarded `RequestRelay`: a04cdde (#756), which Patina applies to the WebSocket delivery path as well;
+* rustls 0.23.48 and the crates.io `reqwest` 0.12 in place of the `rustdesk-org` fork: 691a45e (#761).
 
 ## The series
 
@@ -76,6 +79,7 @@ Upstream code touched, which is where conflicts will show up:
   * imports, `enum Sink`, `struct RendezvousServer` (field `ws_peers`) and
     its construction in `start_with_bind`;
   * `handle_udp`: the `RegisterPk` arm (now a call to `register_pk`);
+  * `relay_request_for_peer` (`special_fields` reset);
   * `handle_tcp`: signature (`ws_conn`), the `RequestRelay` and `RegisterPk`
     arms, new `RegisterPeer` / `OnlineRequest` arms with a `ws_conn.is_some()`
     guard;
@@ -93,7 +97,7 @@ Upstream code touched, which is where conflicts will show up:
 * `Cargo.toml` and `Cargo.lock`: `Cargo.toml` differs from upstream only by the tokio
   `test-util` dev-dependency. `Cargo.lock` is upstream's lock with the registry crates
   refreshed by `cargo update`, so it carries newer registry versions than upstream's; the
-  git dependencies (reqwest, tokio-socks, async-speed-limit, confy, default_net,
+  git dependencies (tokio-socks, async-speed-limit, confy, default_net,
   machine-uid, sysinfo, tungstenite, tokio-tungstenite) stay at upstream's revs. Both files
   are Patina-owned: they come from the development repository. At a rebase, take upstream's
   lock, re-add Patina's dev-dependency, run `cargo update`, then re-pin every git
@@ -117,7 +121,7 @@ break them at compile time.
 ```bash
 git fetch https://github.com/rustdesk/rustdesk-server --tags
 # the old base is the upstream commit the series currently sits on
-OLD_BASE=680b60395ecf99a76f74a1d934e453bb6e5e0aa2
+OLD_BASE=691a45e851f68fd7144d5936990a7f7eab9278b4
 NEW_BASE=<upstream tag or commit>
 git switch -c rebase-$NEW_BASE <current patina branch>
 git rebase --onto "$NEW_BASE" "$OLD_BASE"

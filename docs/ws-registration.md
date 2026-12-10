@@ -80,6 +80,9 @@ device and controller ----> hbbr (wss /ws/relay, or tcp 21117)  paired by uuid
   refused when `-r` is not set. Otherwise anybody who knows a device id could
   make the device connect to a host of their choosing and learn its address.
   A WS device never needs `RequestRelay`, because it relays on `PunchHole`.
+  As on UDP (upstream a04cdde), the forwarded message has no controller
+  `token`, `control_permissions` or `controlled_context`; Patina also drops
+  protobuf fields it does not know.
 * **Online status.** The client sends `OnlineRequest` to `/ws/id` in WS mode,
   and hbbs answers it there (upstream answers it only on 21115, so all dots
   showed offline). A WS device counts as online when its `last_reg_time` is
