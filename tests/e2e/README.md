@@ -82,7 +82,7 @@ Nothing is pruned, and nothing is installed on the host. The scripts need only
 
 ```bash
 cd tests/e2e
-scripts/build-stock.sh                       # stock hbbs/hbbr from 680b603 (git archive, ~10 min)
+scripts/build-stock.sh                       # stock hbbs/hbbr from 691a45e (git archive, ~10 min)
 # patched build from exact commits, no checkout (context = git archive + hbb_common at its pin):
 scripts/build-image.sh <hbbs-commit> --dockerfile <packaging-commit>:Dockerfile   # -> patina-e2e-hbbs:<sha7>
 docker build -t patina-e2e-client:1.5.0 client

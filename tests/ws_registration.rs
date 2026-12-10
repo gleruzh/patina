@@ -259,6 +259,36 @@ async fn punch_hole_reaches_ws_device_and_relay_response_returns_signed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn relay_request_reaches_ws_device_without_controller_permissions() {
+    let mut dev = register("itrelay1").await;
+    let mut rr = RequestRelay {
+        id: "itrelay1".to_owned(),
+        uuid: "e4c181d0-41c7-4ae6-8ef0-36581b6b2b12".to_owned(),
+        relay_server: "127.0.0.1".to_owned(),
+        licence_key: server().licence_key.clone(),
+        token: "controller-token".to_owned(),
+        ..Default::default()
+    };
+    rr.control_permissions.mut_or_insert_default().permissions = 2;
+    rr.controlled_context.mut_or_insert_default().conn_audit_ref = "audit-ref".into();
+    rr.special_fields.mut_unknown_fields().add_varint(99, 1);
+    let mut m = RendezvousMessage::new();
+    m.set_request_relay(rr);
+    let mut ctl = connect(&[]).await;
+    send(&mut ctl, &m).await;
+
+    let got = recv(&mut dev.ws, Duration::from_secs(5)).await;
+    assert!(got.has_request_relay(), "{got:?}");
+    let rr = got.request_relay();
+    assert_eq!(rr.uuid, "e4c181d0-41c7-4ae6-8ef0-36581b6b2b12");
+    assert!(!rr.socket_addr.is_empty());
+    assert!(rr.token.is_empty());
+    assert!(rr.control_permissions.is_none());
+    assert!(rr.controlled_context.is_none());
+    assert!(rr.special_fields.unknown_fields().iter().next().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn two_controllers_behind_one_nat_get_their_own_answers() {
     let mut dev = register("itdev002").await;
     // proxied from loopback (trusted by default) with the same public IP and

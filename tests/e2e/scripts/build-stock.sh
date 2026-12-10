@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stock upstream baseline: hbbs/hbbr from 680b603 -> patina-e2e-hbbs:stock-680b603
+# Stock upstream baseline: hbbs/hbbr from 691a45e -> patina-e2e-hbbs:stock-691a45e
 set -euo pipefail
-commit=${1:-680b60395ecf99a76f74a1d934e453bb6e5e0aa2}
+commit=${1:-691a45e851f68fd7144d5936990a7f7eab9278b4}
 exec "$(dirname "$0")/build-image.sh" "$commit" --tag "patina-e2e-hbbs:stock-${commit:0:7}"
