@@ -10,7 +10,6 @@
 
 use hbb_common::{
     futures::{SinkExt, StreamExt},
-    message_proto::IdPk,
     protobuf::Message as _,
     rendezvous_proto::*,
     tokio::{
@@ -40,6 +39,7 @@ struct Server {
 fn server() -> &'static Server {
     static SERVER: OnceLock<Server> = OnceLock::new();
     SERVER.get_or_init(|| {
+        sodiumoxide::init().unwrap();
         let (pk, sk) = sign::gen_keypair();
         let dir = std::env::temp_dir().join(format!("patina-it-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -159,6 +159,8 @@ struct Device {
 }
 
 async fn register(id: &str) -> Device {
+    // Racing server(): init() makes libsodium's RNG setup thread-safe, so call it before any keygen.
+    sodiumoxide::init().unwrap();
     let (pk, _sk) = sign::gen_keypair();
     let mut ws = connect(&[]).await;
     let mut m = RendezvousMessage::new();

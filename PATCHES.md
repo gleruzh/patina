@@ -8,7 +8,8 @@ unrelated changes, new code in new files.
 
 Base: upstream `master` at `691a45e851f68fd7144d5936990a7f7eab9278b4`
 ("Update rustls to 0.23.48 and replace the reqwest fork for security advisories (#761)", 1.1.17-dev), with `libs/hbb_common` at
-`69cea8d`.
+`4aa4ed2` (upstream pins `69cea8d`; `message_proto::IdPk` is `rendezvous_proto::IdPk` there, and the
+lock carries `webrtc` 0.13 instead of 0.14, as hbb_common's `Cargo.toml` requires).
 
 ## Differences from upstream
 
@@ -33,6 +34,8 @@ Limits and timeouts that differ:
 | `hbbr` message bound after pairing, for a leg that stays framed or WebSocket (mixed TCP-WS pairs, WS-WS) | 32 MiB per message, 16 MiB per frame (`MAX_WS_RELAY_MESSAGE`) | `usize::MAX` for the framed leg, tungstenite's 64 MiB / 16 MiB for WebSocket | A bound on what one peer can make the relay buffer. |
 | `hbbr` relay request bound before pairing, first-message timeout | 128 KiB, 30 s | same (0415b0e) | Not a difference. |
 | `RequestRelay` forwarded to a device (UDP or WebSocket) | token, `control_permissions`, `controlled_context` and protobuf unknown fields dropped (`relay_request_for_peer`) | the first three (a04cdde, #756); unknown fields are kept | A field this build does not know would survive parse and reserialize and still reach the device. |
+| `RequestRelay` to a UDP device with `-r` set | dropped unless the relay it names is in `-r` (or is `local-ip`); `UDP_RELAY_CHECK=N` turns the check off; with `-r` unset nothing is checked | forwarded whatever relay it names | Anyone who knows a device ID could point the device at a host of their choosing and learn its address. Clients or devices with a custom relay outside `-r` need `UDP_RELAY_CHECK=N`. |
+| Console `always-use-relay` | sets the flag only | also sent `RelayServers0("Y"/"N")`, which emptied the relay list | The list is now the allow-list for `RequestRelay`; wiping it turned the check off or refused every relay. |
 | Outbound calls | none by default; the version check to `api.rustdesk.com` runs only with `SOFTWARE_UPDATE_CHECK=Y` | daily, unconditional | No phone-home. |
 | WebSocket device registration, online status, push of `PunchHole` / `RequestRelay` / `FetchLocalAddr` | with `WS_REGISTER=Y` | `NOT_SUPPORT`, not answered | The point of the fork. |
 
@@ -63,7 +66,7 @@ Patina copy was dropped in the 680b603 merge):
 | feat(hbbs): register devices over WebSocket (WS_REGISTER=Y) | `src/rendezvous_server.rs` | `handle_tcp` gets `ws_conn`, plus the `handle_ws_*` functions. Routing in `handle_tcp_punch_hole_request` and the `RequestRelay` arm. `online_states()`. Unit tests. |
 | test(hbbs): in-process WebSocket registration integration test | `tests/ws_registration.rs` (new) | In-process hbbs + tokio-tungstenite. |
 | fix(hbbs): fail closed on ambiguous proxy headers | `src/ws_peers.rs` | Repeated, unparsable or disagreeing `X-Real-IP` / `X-Forwarded-For` fall back to the proxy address. |
-| fix(hbbs): refuse RequestRelay to WS devices unless the relay is in -r | `src/rendezvous_server.rs` | `ws_relay_allowed()`. |
+| fix(hbbs): refuse RequestRelay to WS devices unless the relay is in -r | `src/rendezvous_server.rs` | `relay_allowed()` (UDP devices too, `UDP_RELAY_CHECK`); `always-use-relay` no longer sends `RelayServers0`. |
 | fix(hbbs): a superseded WebSocket cannot take its id back | `src/rendezvous_server.rs` | `RegisterPk` on a connection that lost its id to a newer one closes it. |
 | fix(hbbs): no version check to api.rustdesk.com unless SOFTWARE_UPDATE_CHECK=Y | `src/common.rs` | `software_update_check_enabled()` gates `check_software_update()`, plus a unit test. |
 | test: egress check, hbbs and hbbr send nothing on their own | `tests/egress-check.sh` (new) | A tcpdump check in Docker, with a positive control. |
@@ -127,6 +130,9 @@ git switch -c rebase-$NEW_BASE <current patina branch>
 git rebase --onto "$NEW_BASE" "$OLD_BASE"
 git submodule update --init        # hbb_common at the new upstream pin
 ```
+
+The `libs/hbb_common` gitlink is Patina's own (`4aa4ed2`): if upstream's new pin differs and is
+older, keep Patina's. `src/rendezvous_server.rs` imports `rendezvous_proto::IdPk`, which depends on it.
 
 Then, before anything else:
 

@@ -62,6 +62,7 @@ in the inherited process environment.
 | `MAX_WS_PEERS` | *(none)* | `10000` | **Patina.** Devices registered over WebSocket at once. |
 | `MAX_WS_CONN_PER_IP` | *(none)* | `64` | **Patina.** Concurrent WebSocket connections per client IP (after proxy resolution). Applies also with `WS_REGISTER=N`. |
 | `WS_KEEPALIVE_SECS` | *(none)* | `12` | **Patina.** Interval of the empty keepalive frame, clamped to 5..20 s. |
+| `UDP_RELAY_CHECK` | *(none)* | `Y` | **Patina.** With `-r` set, a `RequestRelay` to a UDP device that names a relay outside `-r` is dropped (WebSocket devices always get this check). `N` forwards any relay, as upstream; set it when your clients or devices use a custom relay that is not in `-r`. Without `-r` UDP devices are not checked. |
 | `SOFTWARE_UPDATE_CHECK` | *(none)* | `N` | **Patina.** `Y` restores upstream's daily version check to `api.rustdesk.com` (it posts a host fingerprint). Off by default. |
 
 > `PORT_FOR_API` / `KEY_FOR_API` are only used by RustDesk Server **Pro** and its

@@ -162,6 +162,9 @@ pub struct RendezvousServer {
     tx: Sender,
     relay_servers: Arc<RelayServers>,
     relay_servers0: Arc<RelayServers>,
+    udp_relay_check: bool,
+    // -r is set, even if no name in it resolved
+    relay_configured: bool,
     rendezvous_servers: Arc<Vec<String>>,
     inner: Arc<Inner>,
     ws_peers: WsPeers,
@@ -218,6 +221,8 @@ impl RendezvousServer {
             tx: tx.clone(),
             relay_servers: Default::default(),
             relay_servers0: Default::default(),
+            relay_configured: false,
+            udp_relay_check: get_arg_or("UDP_RELAY_CHECK", "Y".to_owned()).to_uppercase() != "N",
             rendezvous_servers: Arc::new(rendezvous_servers),
             inner: Arc::new(Inner {
                 serial,
@@ -245,6 +250,7 @@ impl RendezvousServer {
         );
         log::info!("Listening on websocket {}", listener3.local_addr()?);
         log::info!("MAX_MESSAGE_KB={}", *MAX_MESSAGE >> 10);
+        log::info!("UDP_RELAY_CHECK={}", if rs.udp_relay_check { "Y" } else { "N" });
         let test_addr = get_arg("TEST_HBBS");
         if get_arg("ALWAYS_USE_RELAY").to_uppercase() == "Y" {
             ALWAYS_USE_RELAY.store(true, Ordering::SeqCst);
@@ -620,7 +626,7 @@ impl RendezvousServer {
                     }
                     if let Some(peer) = self.pm.get_in_memory(&rf.id).await {
                         let id = rf.id.clone();
-                        if !self.ws_relay_allowed(&id, &rf.relay_server) {
+                        if !self.relay_allowed(&id, &rf.relay_server) {
                             return true;
                         }
                         let mut msg_out = RendezvousMessage::new();
@@ -830,12 +836,16 @@ impl RendezvousServer {
     }
 
     /// RequestRelay names its relay server itself and carries no licence key.
-    /// For a device on WebSocket only relays from -r are allowed (none if -r
-    /// is not set), so nobody can point the device at a host of their
-    /// choosing and learn its address. A WS device answers PunchHole with a
-    /// relay on its own and does not need RequestRelay.
-    fn ws_relay_allowed(&self, id: &str, relay_server: &str) -> bool {
-        if !self.ws_peers.contains(id) {
+    /// Only relays from -r are allowed (and the local-ip that hbbs itself
+    /// hands out as the relay), so nobody can point the device at a host of
+    /// their choosing and learn its address. A WS device is refused
+    /// everything when -r is not set; a UDP device is not checked then, nor
+    /// with UDP_RELAY_CHECK=N. If -r is set but no name resolved, both are
+    /// refused everything. A WS device answers PunchHole with a relay on
+    /// its own and does not need RequestRelay.
+    fn relay_allowed(&self, id: &str, relay_server: &str) -> bool {
+        let ws = self.ws_peers.contains(id);
+        if !ws && (!self.udp_relay_check || !self.relay_configured) {
             return true;
         }
         let host = |s: &str| {
@@ -847,12 +857,16 @@ impl RendezvousServer {
             .to_lowercase()
         };
         let wanted = host(relay_server);
-        let ok = !wanted.is_empty() && self.relay_servers0.iter().any(|r| host(r) == wanted);
+        let ok = !wanted.is_empty()
+            && (self.relay_servers0.iter().any(|r| host(r) == wanted)
+                || (!ws && !self.inner.local_ip.is_empty() && host(&self.inner.local_ip) == wanted));
         if !ok {
             log::warn!(
-                "RequestRelay for WebSocket peer {} names relay {:?}, not in relay-servers; dropped",
+                "RequestRelay for {} peer {:?} names relay {:?}, not in relay-servers; dropped{}",
+                if ws { "WebSocket" } else { "UDP" },
                 id,
-                relay_server
+                relay_server.chars().take(128).collect::<String>(),
+                if ws { "" } else { " (UDP_RELAY_CHECK=N turns this check off)" }
             );
         }
         ok
@@ -1221,6 +1235,12 @@ impl RendezvousServer {
 
     fn parse_relay_servers(&mut self, relay_servers: &str) {
         let rs = get_servers(relay_servers, "relay-servers");
+        self.relay_configured = !relay_servers.trim().is_empty();
+        if self.relay_configured && rs.is_empty() {
+            log::error!(
+                "relay-servers is set but none of the names is valid; RequestRelay will be refused until a restart or the console relay-servers command"
+            );
+        }
         self.relay_servers0 = Arc::new(rs);
         self.relay_servers = self.relay_servers0.clone();
     }
@@ -1373,7 +1393,6 @@ impl RendezvousServer {
                     } else {
                         ALWAYS_USE_RELAY.store(false, Ordering::SeqCst);
                     }
-                    self.tx.send(Data::RelayServers0(rs.to_owned())).ok();
                 } else {
                     let _ = writeln!(
                         res,
@@ -1529,7 +1548,7 @@ impl RendezvousServer {
                 Some(peer) => {
                     let pk = peer.read().await.pk.clone();
                     sign::sign(
-                        &hbb_common::message_proto::IdPk {
+                        &hbb_common::rendezvous_proto::IdPk {
                             id,
                             pk,
                             ..Default::default()
@@ -1831,6 +1850,8 @@ mod tests {
             tx,
             relay_servers: Default::default(),
             relay_servers0: Default::default(),
+            udp_relay_check: true,
+            relay_configured: false,
             rendezvous_servers: Default::default(),
             inner: Arc::new(Inner {
                 serial: 0,
@@ -1846,6 +1867,7 @@ mod tests {
         let relays: Vec<String> = relay.split(',').filter(|r| !r.is_empty()).map(String::from).collect();
         rs.relay_servers0 = Arc::new(relays);
         rs.relay_servers = rs.relay_servers0.clone();
+        rs.relay_configured = !relay.is_empty();
         (rs, rx, dir)
     }
 
@@ -2238,12 +2260,10 @@ mod tests {
         let mut dev = TestConn::new(&rs, "203.0.113.81:40001");
         assert!(dev.send(&mut rs, &register_pk("relay01", "u", "pk")).await);
         next_msg(&mut dev.rx);
-        assert!(rs.ws_relay_allowed("relay01", "rd.example.com"));
-        assert!(rs.ws_relay_allowed("relay01", "RD.example.com:21117"));
-        assert!(!rs.ws_relay_allowed("relay01", ""));
-        assert!(!rs.ws_relay_allowed("relay01", "evil.example.net:21117"));
-        // UDP peers keep upstream's behaviour
-        assert!(rs.ws_relay_allowed("udponly", "evil.example.net"));
+        assert!(rs.relay_allowed("relay01", "rd.example.com"));
+        assert!(rs.relay_allowed("relay01", "RD.example.com:21117"));
+        assert!(!rs.relay_allowed("relay01", ""));
+        assert!(!rs.relay_allowed("relay01", "evil.example.net:21117"));
 
         let mut m = RendezvousMessage::new();
         m.set_request_relay(RequestRelay {
@@ -2261,7 +2281,62 @@ mod tests {
         let mut dev = TestConn::new(&rs, "203.0.113.82:40001");
         assert!(dev.send(&mut rs, &register_pk("relay02", "u", "pk")).await);
         next_msg(&mut dev.rx);
-        assert!(!rs.ws_relay_allowed("relay02", "rd.example.com"));
-        assert!(rs.ws_relay_allowed("udponly", "rd.example.com"));
+        assert!(!rs.relay_allowed("relay02", "rd.example.com"));
+    }
+
+    #[hbb_common::tokio::test]
+    async fn udp_request_relay_must_name_a_known_relay() {
+        let _punch = PUNCH_TEST_LOCK.lock().await;
+        let (mut rs, mut udp_rx, _db) = test_server("rd.example.com,10.0.0.5:21117").await;
+        {
+            let peer = rs.pm.get_or("udpdev92").await;
+            let mut p = peer.write().await;
+            p.socket_addr = sa("192.0.2.92:21116");
+            p.uuid = Bytes::from_static(b"u");
+            p.pk = Bytes::from_static(b"pk");
+            p.last_reg_time = Instant::now();
+        }
+        let mut ctl = TestConn::new(&rs, "198.51.100.92:50000");
+        for (relay, forwarded) in [
+            ("rd.example.com", true),
+            ("RD.example.com:21117", true),
+            ("10.0.0.5", true),
+            ("evil.example.net:21117", false),
+            ("", false),
+        ] {
+            let mut m = RendezvousMessage::new();
+            m.set_request_relay(RequestRelay {
+                id: "udpdev92".to_owned(),
+                relay_server: relay.to_owned(),
+                uuid: "e4c181d0-41c7-4ae6-8ef0-36581b6b2b12".to_owned(),
+                ..Default::default()
+            });
+            assert!(ctl.send(&mut rs, &m.write_to_bytes().unwrap()).await);
+            assert_eq!(udp_rx.try_recv().is_ok(), forwarded, "{relay:?}");
+        }
+        // local-ip is the relay hbbs hands out for LAN peers
+        rs.inner = Arc::new(Inner { local_ip: "192.168.1.2".to_owned(), ..(*rs.inner).clone() });
+        assert!(rs.relay_allowed("udpdev92", "192.168.1.2:21117"));
+        // opt-out
+        rs.udp_relay_check = false;
+        assert!(rs.relay_allowed("udpdev92", "evil.example.net"));
+        // without -r there is nothing to check against
+        let (mut rs, _udp_rx, _db) = test_server("").await;
+        assert!(rs.relay_allowed("udpdev92", "evil.example.net"));
+        // -r set but nothing resolved (DNS down at start): refused, not open
+        rs.relay_configured = true;
+        assert!(!rs.relay_allowed("udpdev92", "evil.example.net"));
+        rs.parse_relay_servers("");
+        assert!(rs.relay_allowed("udpdev92", "evil.example.net"));
+    }
+
+    #[hbb_common::tokio::test]
+    async fn always_use_relay_command_keeps_the_relay_list() {
+        let _punch = PUNCH_TEST_LOCK.lock().await;
+        let (rs, mut rx, _db) = test_server("rd.example.com").await;
+        rs.check_cmd("always-use-relay Y").await;
+        rs.check_cmd("always-use-relay N").await;
+        // upstream sent RelayServers0("Y") here, which emptied the list
+        assert!(rx.try_recv().is_err());
     }
 }

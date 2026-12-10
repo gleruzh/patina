@@ -136,6 +136,7 @@ the following environment variables to `hbbs`:
 | `MAX_WS_PEERS` | `10000` | Maximum registered WebSocket devices. Above it, new registrations get `SERVER_ERROR` |
 | `MAX_WS_CONN_PER_IP` | `64` | Maximum concurrent WebSocket connections from one client IP |
 | `WS_KEEPALIVE_SECS` | `12` | Interval of the empty keepalive frame, 5–20 s. The server tells the client a `keep_alive` of three times this value |
+| `UDP_RELAY_CHECK` | `Y` | `N` stops checking the relay named in `RequestRelay` to UDP devices against `-r` |
 | `SOFTWARE_UPDATE_CHECK` | `N` | `Y` restores upstream's daily version check, which posts a fingerprint of the host to `api.rustdesk.com` |
 
 Details are in [docs/ws-registration.md](docs/ws-registration.md).
@@ -143,7 +144,7 @@ Details are in [docs/ws-registration.md](docs/ws-registration.md).
 Run `hbbs` with `-r <domain>`. Controllers are then sent to the relay through
 the same domain. For WebSocket devices `-r` is required: `hbbs` forwards a
 `RequestRelay` to a WebSocket device only if the relay it names is listed in
-`-r`.
+`-r`. UDP devices get the same check unless `UDP_RELAY_CHECK=N`.
 
 ## Security
 
