@@ -372,6 +372,7 @@ pub fn gen_sk(wait: u64) -> ResultType<(String, Option<sign::SecretKey>)> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
         Err(err) => return Err(err).context("Failed to open private key"),
     }
+    sodiumoxide::init().map_err(|()| hbb_common::anyhow::anyhow!("libsodium init failed"))?;
     let gen_func = || {
         let (tmp, sk) = sign::gen_keypair();
         (base64::encode(tmp), sk)
@@ -653,6 +654,7 @@ mod tests {
 
         let sk_file = "id_ed25519";
         let pub_file = "id_ed25519.pub";
+        sodiumoxide::init().unwrap();
         let mismatched_key = base64::encode(sign::gen_keypair().0);
         fs::write(pub_file, &mismatched_key).unwrap();
         assert!(gen_sk(0).is_err());

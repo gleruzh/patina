@@ -9,7 +9,7 @@ Patina — это исходный проект (upstream)
 никаких посторонних изменений, новый код — в новых файлах.
 
 База: `master` upstream на коммите `691a45e851f68fd7144d5936990a7f7eab9278b4`
-(«Update rustls to 0.23.48 and replace the reqwest fork for security advisories (#761)», 1.1.17-dev), `libs/hbb_common` на `69cea8d`.
+(«Update rustls to 0.23.48 and replace the reqwest fork for security advisories (#761)», 1.1.17-dev), `libs/hbb_common` на `4aa4ed2` (upstream закрепляет `69cea8d`; `message_proto::IdPk` там теперь `rendezvous_proto::IdPk`, а в lock `webrtc` 0.13 вместо 0.14, как требует `Cargo.toml` hbb_common).
 
 ## Отличия от upstream
 
@@ -36,6 +36,8 @@ upstream). Всё остальное в `deploy/`, `tests/e2e/`, `docs/` и до
 | Предел сообщения после образования пары для плеча, которое остаётся framed или WebSocket (смешанные пары TCP-WS, WS-WS) | 32 МиБ на сообщение, 16 МиБ на кадр (`MAX_WS_RELAY_MESSAGE`) | `usize::MAX` для framed-плеча, 64 МиБ / 16 МиБ по умолчанию в tungstenite для WebSocket | Предел того, что один узел может заставить relay буферизовать. |
 | Предел relay-запроса до образования пары, тайм-аут первого сообщения в `hbbr` | 128 КиБ, 30 с | так же (0415b0e) | Не отличие. |
 | `RequestRelay`, пересылаемый устройству (UDP или WebSocket) | токен, `control_permissions`, `controlled_context` и неизвестные поля protobuf отбрасываются (`relay_request_for_peer`) | первые три (a04cdde, #756); неизвестные поля сохраняются | Поле, неизвестное этой сборке, пережило бы разбор и повторную сериализацию и всё равно дошло бы до устройства. |
+| `RequestRelay` к UDP-устройству при заданном `-r` | отбрасывается, если названный ретранслятор не входит в `-r` (или не равен `local-ip`); `UDP_RELAY_CHECK=N` отключает проверку; без `-r` ничего не проверяется | пересылается с любым ретранслятором | Любой, кто знает ID устройства, мог направить его на выбранный им хост и узнать его адрес. Клиентам и устройствам с собственным ретранслятором вне `-r` нужен `UDP_RELAY_CHECK=N`. |
+| Консольная команда `always-use-relay` | только меняет флаг | ещё отправляла `RelayServers0("Y"/"N")`, что опустошало список ретрансляторов | Список теперь разрешает `RequestRelay`; его стирание отключало проверку или отклоняло все ретрансляторы. |
 | Исходящие вызовы | по умолчанию нет; проверка версии на `api.rustdesk.com` только при `SOFTWARE_UPDATE_CHECK=Y` | ежедневно, безусловно | Без обращений к третьим сторонам. |
 | Регистрация устройств через WebSocket, статус онлайн, доставка `PunchHole` / `RequestRelay` / `FetchLocalAddr` | при `WS_REGISTER=Y` | `NOT_SUPPORT`, не отвечает | Смысл форка. |
 
@@ -68,7 +70,7 @@ Patina удалена при слиянии 680b603):
 | feat(hbbs): register devices over WebSocket (WS_REGISTER=Y) | `src/rendezvous_server.rs` | `handle_tcp` получает `ws_conn`, добавлены функции `handle_ws_*`. Маршрутизация в `handle_tcp_punch_hole_request` и в ветке `RequestRelay`. `online_states()`. Модульные тесты. |
 | test(hbbs): in-process WebSocket registration integration test | `tests/ws_registration.rs` (новый) | `hbbs` в том же процессе + tokio-tungstenite. |
 | fix(hbbs): fail closed on ambiguous proxy headers | `src/ws_peers.rs` | Повторяющиеся, неразбираемые или противоречащие друг другу `X-Real-IP` / `X-Forwarded-For` заменяются адресом прокси. |
-| fix(hbbs): refuse RequestRelay to WS devices unless the relay is in -r | `src/rendezvous_server.rs` | `ws_relay_allowed()`. |
+| fix(hbbs): refuse RequestRelay to WS devices unless the relay is in -r | `src/rendezvous_server.rs` | `relay_allowed()` (и для UDP, `UDP_RELAY_CHECK`); `always-use-relay` больше не шлёт `RelayServers0`. |
 | fix(hbbs): a superseded WebSocket cannot take its id back | `src/rendezvous_server.rs` | `RegisterPk` от соединения, у которого более новое соединение забрало id, закрывает его. |
 | fix(hbbs): no version check to api.rustdesk.com unless SOFTWARE_UPDATE_CHECK=Y | `src/common.rs` | `software_update_check_enabled()` управляет вызовом `check_software_update()`, плюс модульный тест. |
 | test: egress check, hbbs and hbbr send nothing on their own | `tests/egress-check.sh` (новый) | Проверка с tcpdump в Docker, с положительным контролем. |
@@ -131,6 +133,8 @@ git switch -c rebase-$NEW_BASE <current patina branch>
 git rebase --onto "$NEW_BASE" "$OLD_BASE"
 git submodule update --init        # hbb_common at the new upstream pin
 ```
+
+Gitlink `libs/hbb_common` принадлежит Patina (`4aa4ed2`): если новый пин upstream отличается и старше, оставьте пин Patina. Импорт `rendezvous_proto::IdPk` в `src/rendezvous_server.rs` зависит от него.
 
 Затем, прежде всего остального:
 

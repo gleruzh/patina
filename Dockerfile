@@ -20,7 +20,7 @@
 # the public repository's ci/test.sh reads it. Manual bump: run
 #   docker buildx imagetools inspect <image>:<tag>
 # and replace both the tag and the digest.
-FROM rust:1.99.1-slim-trixie@sha256:4df2ae8cfdfebdfc13a65da7f253b73d68983dc0339f2719bc17a279c913b13d AS rust-base
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-base
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime-base
 
 FROM rust-base AS builder

@@ -79,6 +79,8 @@ device and controller ----> hbbr (wss /ws/relay, or tcp 21117)  paired by uuid
   no licence key. It is forwarded only if that relay is one of `-r`, and
   refused when `-r` is not set. Otherwise anybody who knows a device id could
   make the device connect to a host of their choosing and learn its address.
+  UDP devices get the same check when `-r` is set (`UDP_RELAY_CHECK=N` turns
+  it off; with `-r` unset they are not checked).
   A WS device never needs `RequestRelay`, because it relays on `PunchHole`.
   As on UDP (upstream a04cdde), the forwarded message has no controller
   `token`, `control_permissions` or `controlled_context`; Patina also drops
@@ -133,6 +135,7 @@ upstream's):
 | `WS_KEEPALIVE_SECS` | `12` | Interval of the empty keepalive frame, clamped to 5..20. `keep_alive` sent to the client is 3 × this. |
 | `MAX_WS_PEERS` | `10000` | Devices registered over WebSocket at once. Above it, `RegisterPk` gets `SERVER_ERROR` and the connection is closed (an id that is already registered can still move to a new connection). |
 | `MAX_WS_CONN_PER_IP` | `64` | Concurrent WebSocket connections per client IP (after proxy resolution). Raise it if many devices share one public IP. |
+| `UDP_RELAY_CHECK` | `Y` | `N` stops checking the relay named in `RequestRelay` to UDP devices against `-r` (WS devices are always checked) |
 | `SOFTWARE_UPDATE_CHECK` | `N` | `Y` restores upstream's daily version check, a POST to `https://api.rustdesk.com/version/latest` with a fingerprint of the host. Independent of `WS_REGISTER`. See [Outbound connections](#outbound-connections). |
 
 Other settings that matter here:
@@ -140,7 +143,9 @@ Other settings that matter here:
 * `-r <domain>` (`RELAY_SERVERS`): the relay that devices and controllers are
   told to use. Set it to the public name, e.g. `-r patina.example.com`. hbbs
   drops names it cannot resolve at start, so the name must resolve inside the
-  container. It is also the allow-list for `RequestRelay` to WS devices.
+  container. It is also the allow-list for `RequestRelay` to WS devices and, unless
+  `UDP_RELAY_CHECK=N`, to UDP devices. If `-r` is set but no name resolves,
+  every `RequestRelay` is refused.
 * Key: keep it enforced (`-k _` on hbbr; hbbs enforces its key by default).
 * hbbs's WebSocket port is `port + 2` (21118) and hbbr's is 21119. **Do not
   publish them**: only the proxy should reach them.
@@ -242,8 +247,8 @@ Accepted risks:
   Anyone can register a new id; the key gates connection requests
   (`PunchHoleRequest`).
 * `RequestRelay` carries no licence key, as upstream, so it cannot be
-  authenticated. For WS devices it is restricted to `-r` relays; for UDP
-  devices it is upstream's behaviour.
+  authenticated. It is restricted to `-r` relays for WS devices and, unless
+  `UDP_RELAY_CHECK=N`, for UDP devices (upstream forwards any relay).
 * Loopback is always a trusted proxy, so a process inside the hbbs container
   could set the headers.
 * hbbr does not read these headers differently from upstream and still trusts `X-Real-IP` from whoever reaches 21119.
